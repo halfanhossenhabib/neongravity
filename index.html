@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Neon Gravity Runner</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Poppins:wght@300;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+<style>
+  :root {
+      --player-color: #00f3ff; /* Cyan */
+      --obstacle-color: #ff0055; /* Neon Red */
+      --track-color: #ffffff;
+      --bg-dark: #050505;
+      --glass: rgba(255, 255, 255, 0.05);
+      --glass-border: rgba(255, 255, 255, 0.1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+      background-color: var(--bg-dark);
+      background-image: radial-gradient(circle at 50% 50%, #1a1a1a 0%, #000 100%);
+      font-family: 'Poppins', sans-serif;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      touch-action: none; /* Prevent zoom */
+      user-select: none;
+  }
+
+  /* Scanline Effect */
+  body::after {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%);
+      background-size: 100% 4px;
+      pointer-events: none;
+      z-index: 5;
+  }
+
+  /* --- UI Elements --- */
+  .top-bar {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 100;
+  }
+
+  .btn-glass {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      color: white;
+      padding: 10px 15px;
+      border-radius: 30px;
+      text-decoration: none;
+      font-size: 0.9em;
+      backdrop-filter: blur(5px);
+      transition: 0.3s;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+  }
+  .btn-glass:hover { background: rgba(255,255,255,0.2); transform: scale(1.05); }
+
+  /* Canvas Container */
+  .game-wrapper {
+      position: relative;
+      box-shadow: 0 0 50px rgba(0, 243, 255, 0.1);
+      border-radius: 10px;
+      overflow: hidden;
+  }
+
+  canvas {
+      display: block;
+      background: #000;
+      border: 1px solid rgba(255,255,255,0.1);
+  }
+
+  /* --- Overlays --- */
+  .ui-overlay {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(8px);
+      z-index: 20;
+      transition: opacity 0.3s;
+  }
+
+  .hidden { opacity: 0; pointer-events: none; }
+
+  h1 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 3em;
+      color: var(--player-color);
+      text-transform: uppercase;
+      text-shadow: 0 0 20px var(--player-color);
+      margin-bottom: 10px;
+      text-align: center;
+      font-style: italic;
+  }
+
+  p.subtitle {
+      color: #fff;
+      font-size: 1.1em;
+      margin-bottom: 30px;
+      opacity: 0.8;
+      text-align: center;
+  }
+
+  .action-btn {
+      background: var(--player-color);
+      color: #000;
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 900;
+      font-size: 1.5em;
+      padding: 15px 50px;
+      border: none;
+      border-radius: 50px;
+      cursor: pointer;
+      box-shadow: 0 0 30px rgba(0, 243, 255, 0.4);
+      animation: pulse 1.5s infinite;
+      transition: transform 0.1s;
+  }
+  .action-btn:active { transform: scale(0.95); }
+
+  @keyframes pulse {
+      0% { box-shadow: 0 0 20px rgba(0, 243, 255, 0.4); }
+      50% { box-shadow: 0 0 40px rgba(0, 243, 255, 0.8); }
+      100% { box-shadow: 0 0 20px rgba(0, 243, 255, 0.4); }
+  }
+
+  .score-hud {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.5em;
+      color: white;
+      text-shadow: 0 0 10px rgba(255,255,255,0.5);
+      z-index: 10;
+  }
+
+  .controls-hint {
+      position: absolute;
+      bottom: 20px;
+      width: 100%;
+      text-align: center;
+      color: rgba(255,255,255,0.3);
+      font-size: 0.8em;
+      pointer-events: none;
+  }
+
+</style>
+</head>
+<body>
+
+  <div class="top-bar">
+      <a href="https://halfanhossenhabib.github.io/mysite-games" class="btn-glass">
+          <i class="fas fa-arrow-left"></i> Exit
+      </a>
+  </div>
+
+  <div class="game-wrapper">
+      <div class="score-hud">SCORE: <span id="scoreVal">0</span></div>
+      
+      <canvas id="gameCanvas"></canvas>
+
+      <div class="ui-overlay" id="startScreen">
+          <h1>Gravity<br>Runner</h1>
+          <p class="subtitle">Tap or Spacebar to Switch Gravity</p>
+          <button class="action-btn" onclick="startGame()">START</button>
+      </div>
+
+      <div class="ui-overlay hidden" id="gameOverScreen">
+          <h1 style="color: var(--obstacle-color); text-shadow: 0 0 20px var(--obstacle-color);">CRASHED!</h1>
+          <p class="subtitle">Final Score: <span id="finalScore">0</span></p>
+          <button class="action-btn" style="background: var(--obstacle-color); color: white; box-shadow: 0 0 30px rgba(255, 0, 85, 0.5);" onclick="resetGame()">RETRY</button>
+      </div>
+      
+      <div class="controls-hint"><i class="fas fa-fingerprint"></i> Tap anywhere to flip</div>
+  </div>
+
+<script>
+/**
+ * 🚀 NEON GRAVITY RUNNER ENGINE
+ */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('scoreVal');
+const finalScoreEl = document.getElementById('finalScore');
+const startScreen = document.getElementById('startScreen');
+const gameOverScreen = document.getElementById('gameOverScreen');
+
+// Resize Canvas
+let width, height;
+function resize() {
+    width = window.innerWidth > 600 ? 600 : window.innerWidth - 20;
+    height = window.innerHeight > 400 ? 400 : window.innerHeight - 40;
+    canvas.width = width;
+    canvas.height = height;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- AUDIO SYNTHESIZER ---
+const AudioContext = window.AudioContext || window.webkitAudioContext;
+const audioCtx = new AudioContext();
+
+function playSound(type) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (type === 'flip') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.1);
+    } else if (type === 'crash') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(10, audioCtx.currentTime + 0.3);
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+    }
+}
+
+// --- GAME VARIABLES ---
+let gameRunning = false;
+let frameCount = 0;
+let score = 0;
+let gameSpeed = 5;
+let gravityDirection = 1; // 1 = Down, -1 = Up
+
+// --- OBJECTS ---
+const player = {
+    x: 50,
+    y: 0,
+    size: 30,
+    vy: 0,
+    gravity: 0.8,
+    jumpPower: 15,
+    color: '#00f3ff',
+    trail: [],
+    
+    update: function() {
+        // Apply Gravity
+        this.vy += this.gravity * gravityDirection;
+        this.y += this.vy;
+
+        // Floor Collision
+        if (this.y + this.size > height - 10) {
+            this.y = height - 10 - this.size;
+            this.vy = 0;
+            spawnParticles(this.x + this.size/2, this.y + this.size, 'cyan');
+        }
+        // Ceiling Collision
+        else if (this.y < 10) {
+            this.y = 10;
+            this.vy = 0;
+            spawnParticles(this.x + this.size/2, this.y, 'cyan');
+        }
+
+        // Trail Effect
+        if (frameCount % 3 === 0) {
+            this.trail.push({x: this.x, y: this.y, alpha: 0.6});
+        }
+        if (this.trail.length > 5) this.trail.shift();
+    },
+
+    draw: function() {
+        // Draw Trail
+        this.trail.forEach(t => {
+            ctx.fillStyle = `rgba(0, 243, 255, ${t.alpha})`;
+            ctx.fillRect(t.x, t.y, this.size, this.size);
+            t.alpha -= 0.1;
+        });
+
+        // Draw Player
+        ctx.fillStyle = this.color;
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        
+        // Inner Glow
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(this.x + 5, this.y + 5, this.size - 10, this.size - 10);
+        ctx.shadowBlur = 0;
+    },
+
+    flip: function() {
+        gravityDirection *= -1;
+        this.vy = 0; // Reset velocity for instant snap feel
+        playSound('flip');
+        spawnParticles(this.x + this.size/2, this.y + this.size/2, 'white');
+    }
+};
+
+let obstacles = [];
+let particles = [];
+
+class Obstacle {
+    constructor() {
+        this.w = 30;
+        this.h = Math.random() * 60 + 40; // Random height
+        this.x = width;
+        // Randomly place on Top or Bottom
+        this.isTop = Math.random() > 0.5;
+        this.y = this.isTop ? 10 : height - 10 - this.h;
+        this.marked = false;
+    }
+
+    update() {
+        this.x -= gameSpeed;
+    }
+
+    draw() {
+        ctx.fillStyle = '#ff0055';
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = '#ff0055';
+        
+        // Draw spike shape
+        ctx.beginPath();
+        if (this.isTop) {
+            ctx.moveTo(this.x, 10);
+            ctx.lineTo(this.x + this.w/2, 10 + this.h);
+            ctx.lineTo(this.x + this.w, 10);
+        } else {
+            ctx.moveTo(this.x, height - 10);
+            ctx.lineTo(this.x + this.w/2, height - 10 - this.h);
+            ctx.lineTo(this.x + this.w, height - 10);
+        }
+        ctx.fill();
+        ctx.shadowBlur = 0;
+    }
+}
+
+function spawnParticles(x, y, color) {
+    for(let i=0; i<5; i++) {
+        particles.push({
+            x: x,
+            y: y,
+            vx: (Math.random() - 0.5) * 5,
+            vy: (Math.random() - 0.5) * 5,
+            alpha: 1,
+            color: color
+        });
+    }
+}
+
+// --- MAIN LOOP ---
+function loop() {
+    if (!gameRunning) return;
+    
+    ctx.clearRect(0, 0, width, height);
+
+    // Draw Tracks
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    ctx.fillRect(0, 0, width, 10); // Ceiling
+    ctx.fillRect(0, height - 10, width, 10); // Floor
+
+    // Update & Draw Player
+    player.update();
+    player.draw();
+
+    // Manage Obstacles
+    if (frameCount % 60 === 0) { // Spawn rate
+        obstacles.push(new Obstacle());
+        // Increase speed slightly
+        if (gameSpeed < 12) gameSpeed += 0.05;
+    }
+
+    obstacles.forEach((obs, index) => {
+        obs.update();
+        obs.draw();
+
+        // Collision Detection (Simple AABB)
+        // Adjust hitbox slightly to be forgiving
+        let hitboxMargin = 5;
+        let playerRight = player.x + player.size - hitboxMargin;
+        let playerLeft = player.x + hitboxMargin;
+        let playerTop = player.y + hitboxMargin;
+        let playerBottom = player.y + player.size - hitboxMargin;
+
+        let obsRight = obs.x + obs.w;
+        let obsLeft = obs.x;
+        let obsTop = obs.isTop ? 10 : height - 10 - obs.h;
+        let obsBottom = obs.isTop ? 10 + obs.h : height - 10;
+
+        if (playerRight > obsLeft && 
+            playerLeft < obsRight && 
+            playerBottom > obsTop && 
+            playerTop < obsBottom) {
+            gameOver();
+        }
+
+        // Score update
+        if (obs.x + obs.w < player.x && !obs.marked) {
+            score++;
+            scoreEl.innerText = score;
+            obs.marked = true;
+        }
+
+        // Remove off-screen
+        if (obs.x + obs.w < 0) obstacles.splice(index, 1);
+    });
+
+    // Particles
+    particles.forEach((p, i) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= 0.05;
+        ctx.fillStyle = p.color === 'cyan' ? `rgba(0, 243, 255, ${p.alpha})` : `rgba(255, 255, 255, ${p.alpha})`;
+        ctx.fillRect(p.x, p.y, 3, 3);
+        if(p.alpha <= 0) particles.splice(i, 1);
+    });
+
+    frameCount++;
+    requestAnimationFrame(loop);
+}
+
+// --- CONTROLS ---
+function flipAction(e) {
+    if (e.type === 'keydown' && e.code !== 'Space') return;
+    if (!gameRunning) return;
+    player.flip();
+}
+
+window.addEventListener('keydown', flipAction);
+window.addEventListener('touchstart', (e) => { e.preventDefault(); flipAction(e); }, {passive: false});
+window.addEventListener('mousedown', flipAction);
+
+// --- GAME STATE MANAGEMENT ---
+function startGame() {
+    startScreen.classList.add('hidden');
+    gameOverScreen.classList.add('hidden');
+    resetVars();
+    gameRunning = true;
+    loop();
+}
+
+function gameOver() {
+    gameRunning = false;
+    playSound('crash');
+    finalScoreEl.innerText = score;
+    gameOverScreen.classList.remove('hidden');
+}
+
+function resetGame() {
+    gameOverScreen.classList.add('hidden');
+    resetVars();
+    gameRunning = true;
+    loop();
+}
+
+function resetVars() {
+    player.y = height - 50;
+    player.vy = 0;
+    gravityDirection = 1;
+    player.trail = [];
+    obstacles = [];
+    particles = [];
+    score = 0;
+    scoreEl.innerText = '0';
+    gameSpeed = 5;
+    frameCount = 0;
+}
+
+</script>
+</body>
+</html>
